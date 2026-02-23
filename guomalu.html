@@ -1,0 +1,606 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Voxel Chicken Crossing game" />
+  <title>Voxel Chicken Cross</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      touch-action: none;
+      background: #87ceeb;
+    }
+
+    #score {
+      position: fixed;
+      top: env(safe-area-inset-top, 12px);
+      left: 12px;
+      color: #fff;
+      font-size: clamp(16px, 4vw, 24px);
+      font-weight: 700;
+      text-shadow: 2px 2px 0 #000;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #instructions {
+      position: fixed;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 12px);
+      left: 0;
+      right: 0;
+      text-align: center;
+      color: #fff;
+      font-weight: 700;
+      text-shadow: 1px 1px 0 #000;
+      pointer-events: none;
+      font-size: clamp(12px, 3vw, 16px);
+      z-index: 5;
+    }
+
+    #controls {
+      position: fixed;
+      right: 10px;
+      bottom: calc(env(safe-area-inset-bottom, 0px) + 50px);
+      display: grid;
+      grid-template-columns: repeat(3, 56px);
+      grid-template-rows: repeat(2, 56px);
+      gap: 8px;
+      z-index: 6;
+    }
+
+    #controls button {
+      border: 0;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      font-weight: 700;
+      font-size: 16px;
+      touch-action: manipulation;
+    }
+
+    #controls .blank {
+      width: 56px;
+      height: 56px;
+    }
+
+    #restart {
+      position: fixed;
+      top: env(safe-area-inset-top, 12px);
+      right: 12px;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      font-weight: 700;
+      z-index: 6;
+      touch-action: manipulation;
+    }
+
+    #gameOverOverlay {
+      position: fixed;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      background: rgba(0, 0, 0, 0.5);
+      z-index: 10;
+      padding: 16px;
+    }
+
+    #gameOverCard {
+      width: min(320px, 100%);
+      background: rgba(12, 22, 36, 0.95);
+      border: 1px solid rgba(190, 220, 255, 0.35);
+      border-radius: 12px;
+      padding: 16px;
+      text-align: center;
+      color: #fff;
+    }
+
+    #gameOverCard h2 {
+      margin: 0 0 8px;
+    }
+
+    #gameOverActions {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    #gameOverActions button,
+    #gameOverActions a {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      background: rgba(255, 255, 255, 0.16);
+      color: #fff;
+      text-decoration: none;
+      touch-action: manipulation;
+    }
+
+    @media (min-width: 901px) {
+      #controls { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div id="score">SCORE: 0 | BEST: 0</div>
+  <div id="instructions">Use ARROWS/WASD or mobile buttons</div>
+  <button id="restart" type="button">Restart</button>
+
+  <div id="controls" aria-label="Mobile Controls">
+    <div class="blank"></div>
+    <button type="button" data-move="up" aria-label="Up">U</button>
+    <div class="blank"></div>
+    <button type="button" data-move="left" aria-label="Left">L</button>
+    <button type="button" data-move="down" aria-label="Down">D</button>
+    <button type="button" data-move="right" aria-label="Right">R</button>
+  </div>
+
+  <div id="gameOverOverlay" role="dialog" aria-modal="true" aria-label="Game Over">
+    <div id="gameOverCard">
+      <h2>Game Over</h2>
+      <div>Choose what to do next.</div>
+      <div id="gameOverActions">
+        <button id="retryBtn" type="button">Retry</button>
+        <a href="index.html">Main Page</a>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+
+  <script>
+    'use strict';
+
+    const TILE_SIZE = 40;
+    const BOARD_WIDTH = 15;
+    const CHICKEN_SIZE = 15;
+
+    const DB_NAME = 'GuomaluDB';
+    const DB_STORE = 'state';
+    let db = null;
+
+    let lanes = [];
+    let currentLaneIndex = 0;
+    let currentColumn = Math.floor(BOARD_WIDTH / 2);
+    let stepStartTimestamp;
+    let isMoving = false;
+    let score = 0;
+    let best = 0;
+    let gameOver = false;
+
+    const scoreEl = document.getElementById('score');
+    const instructionsEl = document.getElementById('instructions');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+
+    function openDB() {
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) {
+          resolve();
+          return;
+        }
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const dbRef = e.target.result;
+          if (!dbRef.objectStoreNames.contains(DB_STORE)) {
+            dbRef.createObjectStore(DB_STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve();
+        };
+        req.onerror = () => resolve();
+      });
+    }
+
+    function dbGet(id) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve(null);
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readonly');
+        const req = tx.objectStore(DB_STORE).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function dbPut(record) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve();
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+
+    async function saveState() {
+      await dbPut({ id: 'stats', best, last: score });
+    }
+
+    async function loadState() {
+      const stats = await dbGet('stats');
+      if (!stats) return;
+      if (typeof stats.best === 'number') best = stats.best;
+      if (typeof stats.last === 'number') score = stats.last;
+    }
+
+    function updateScoreLabel() {
+      scoreEl.textContent = `SCORE: ${score} | BEST: ${best}`;
+    }
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x87CEEB);
+    scene.fog = new THREE.Fog(0x87CEEB, 200, 1000);
+
+    const aspect = window.innerWidth / window.innerHeight;
+    const d = 300;
+    const camera = new THREE.OrthographicCamera(-d * aspect, d * aspect, d, -d, 1, 2000);
+    camera.position.set(200, 200, 200);
+    camera.lookAt(0, 0, 0);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    document.body.appendChild(renderer.domElement);
+
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.6);
+    scene.add(ambientLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+    dirLight.position.set(100, 200, 50);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 2048;
+    dirLight.shadow.mapSize.height = 2048;
+    const dLight = 300;
+    dirLight.shadow.camera.left = -dLight;
+    dirLight.shadow.camera.right = dLight;
+    dirLight.shadow.camera.top = dLight;
+    dirLight.shadow.camera.bottom = -dLight;
+    scene.add(dirLight);
+    scene.add(dirLight.target);
+
+    const chickenMat = new THREE.MeshLambertMaterial({ color: 0xffffff });
+    const chickenCombMat = new THREE.MeshLambertMaterial({ color: 0xff0000 });
+    const roadMat = new THREE.MeshLambertMaterial({ color: 0x444444 });
+    const grassMat = new THREE.MeshLambertMaterial({ color: 0x619e44 });
+    const treeMat = new THREE.MeshLambertMaterial({ color: 0x2d5a27 });
+    const trunkMat = new THREE.MeshLambertMaterial({ color: 0x8B4513 });
+    const carMats = [
+      new THREE.MeshLambertMaterial({ color: 0x3366ff }),
+      new THREE.MeshLambertMaterial({ color: 0xff3333 }),
+      new THREE.MeshLambertMaterial({ color: 0xffaa00 })
+    ];
+    const wheelMat = new THREE.MeshLambertMaterial({ color: 0x111111 });
+
+    const chicken = new THREE.Group();
+    const bodyGeo = new THREE.BoxGeometry(CHICKEN_SIZE, CHICKEN_SIZE, CHICKEN_SIZE);
+    const body = new THREE.Mesh(bodyGeo, chickenMat);
+    body.position.y = CHICKEN_SIZE / 2;
+    body.castShadow = true;
+    chicken.add(body);
+
+    const combGeo = new THREE.BoxGeometry(CHICKEN_SIZE / 2, 4, CHICKEN_SIZE / 1.5);
+    const comb = new THREE.Mesh(combGeo, chickenCombMat);
+    comb.position.y = CHICKEN_SIZE + 2;
+    comb.position.x = 2;
+    comb.castShadow = true;
+    chicken.add(comb);
+
+    const beakGeo = new THREE.BoxGeometry(4, 4, 4);
+    const beak = new THREE.Mesh(beakGeo, new THREE.MeshLambertMaterial({ color: 0xffaa00 }));
+    beak.position.set(CHICKEN_SIZE / 2 + 2, CHICKEN_SIZE - 4, 0);
+    chicken.add(beak);
+    scene.add(chicken);
+
+    function createTree() {
+      const group = new THREE.Group();
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(10, 20, 10), trunkMat);
+      trunk.position.y = 10;
+      trunk.castShadow = true;
+      const leaves = new THREE.Mesh(new THREE.BoxGeometry(25, 25, 25), treeMat);
+      leaves.position.y = 25;
+      leaves.castShadow = true;
+      group.add(trunk);
+      group.add(leaves);
+      return group;
+    }
+
+    function createCar() {
+      const group = new THREE.Group();
+      const color = carMats[Math.floor(Math.random() * carMats.length)];
+      const main = new THREE.Mesh(new THREE.BoxGeometry(40, 15, 25), color);
+      main.position.y = 10;
+      main.castShadow = true;
+      group.add(main);
+
+      const top = new THREE.Mesh(new THREE.BoxGeometry(25, 10, 20), color);
+      top.position.y = 22;
+      top.castShadow = true;
+      group.add(top);
+
+      const wGeo = new THREE.BoxGeometry(10, 10, 27);
+      const w1 = new THREE.Mesh(wGeo, wheelMat);
+      w1.position.set(-10, 5, 0);
+      const w2 = new THREE.Mesh(wGeo, wheelMat);
+      w2.position.set(10, 5, 0);
+      group.add(w1);
+      group.add(w2);
+
+      return group;
+    }
+
+    class Lane {
+      constructor(index) {
+        this.index = index;
+        this.type = index <= 0 ? 'grass' : Math.random() > 0.6 ? 'road' : 'grass';
+        this.mesh = new THREE.Group();
+        this.obstacles = [];
+
+        const planeGeo = new THREE.BoxGeometry(BOARD_WIDTH * TILE_SIZE, TILE_SIZE, TILE_SIZE);
+        const mat = this.type === 'road' ? roadMat : grassMat;
+        const plane = new THREE.Mesh(planeGeo, mat);
+        plane.position.y = -TILE_SIZE / 2;
+        plane.receiveShadow = true;
+        this.mesh.add(plane);
+
+        this.mesh.position.z = -index * TILE_SIZE;
+
+        if (this.type === 'grass') {
+          const numTrees = Math.floor(Math.random() * 3);
+          for (let i = 0; i < numTrees; i += 1) {
+            const col = Math.floor(Math.random() * BOARD_WIDTH);
+            if (index === 0 && col === Math.floor(BOARD_WIDTH / 2)) continue;
+
+            const tree = createTree();
+            tree.position.x = (col * TILE_SIZE) - (BOARD_WIDTH * TILE_SIZE / 2) + (TILE_SIZE / 2);
+            this.mesh.add(tree);
+            this.obstacles.push({ mesh: tree, col, type: 'tree' });
+          }
+        } else if (this.type === 'road') {
+          this.speed = (Math.random() * 2 + 1.5) * (Math.random() > 0.5 ? 1 : -1);
+          this.carInterval = Math.random() * 2000 + 2000;
+          this.lastCarTime = 0;
+        }
+
+        scene.add(this.mesh);
+      }
+
+      update(time) {
+        if (this.type !== 'road') return;
+
+        if (time - this.lastCarTime > this.carInterval) {
+          const car = createCar();
+          const startX = this.speed > 0 ? -(BOARD_WIDTH * TILE_SIZE) / 2 - 100 : (BOARD_WIDTH * TILE_SIZE) / 2 + 100;
+          car.position.x = startX;
+          car.rotation.y = this.speed > 0 ? 0 : Math.PI;
+
+          this.mesh.add(car);
+          this.obstacles.push({ mesh: car, type: 'car' });
+          this.lastCarTime = time;
+          this.carInterval = Math.random() * 2000 + 1500;
+        }
+
+        for (let i = this.obstacles.length - 1; i >= 0; i -= 1) {
+          const obs = this.obstacles[i];
+          obs.mesh.position.x += this.speed;
+          if (Math.abs(obs.mesh.position.x) > (BOARD_WIDTH * TILE_SIZE) / 2 + 200) {
+            this.mesh.remove(obs.mesh);
+            this.obstacles.splice(i, 1);
+          }
+        }
+      }
+    }
+
+    function initGame() {
+      lanes.forEach((l) => scene.remove(l.mesh));
+      lanes = [];
+
+      currentLaneIndex = 0;
+      currentColumn = Math.floor(BOARD_WIDTH / 2);
+      score = 0;
+      gameOver = false;
+      chicken.scale.y = 1;
+      gameOverOverlay.style.display = 'none';
+      updateScoreLabel();
+      instructionsEl.textContent = 'Use ARROWS/WASD or mobile buttons';
+
+      chicken.position.set(0, 0, 0);
+      chicken.rotation.y = 0;
+
+      for (let i = 0; i < 20; i += 1) {
+        lanes.push(new Lane(i));
+      }
+
+      saveState();
+    }
+
+    function moveChicken(direction) {
+      if (isMoving || gameOver) return;
+
+      let targetCol = currentColumn;
+      let targetLane = currentLaneIndex;
+      let rotY = 0;
+
+      if (direction === 'up') {
+        targetLane += 1;
+        rotY = Math.PI / 2;
+      } else if (direction === 'down') {
+        targetLane -= 1;
+        rotY = -Math.PI / 2;
+      } else if (direction === 'left') {
+        targetCol -= 1;
+        rotY = Math.PI;
+      } else if (direction === 'right') {
+        targetCol += 1;
+        rotY = 0;
+      }
+
+      if (targetCol < 0 || targetCol >= BOARD_WIDTH) return;
+      if (targetLane < 0) return;
+
+      const laneObj = lanes.find((l) => l.index === targetLane);
+      if (laneObj) {
+        const hasTree = laneObj.obstacles.find((o) => o.type === 'tree' && o.col === targetCol);
+        if (hasTree) return;
+      }
+
+      isMoving = true;
+      stepStartTimestamp = Date.now();
+
+      chicken.userData = {
+        startX: chicken.position.x,
+        startZ: chicken.position.z,
+        endX: (targetCol * TILE_SIZE) - (BOARD_WIDTH * TILE_SIZE / 2) + (TILE_SIZE / 2),
+        endZ: -targetLane * TILE_SIZE,
+        targetRot: rotY
+      };
+
+      currentColumn = targetCol;
+      currentLaneIndex = targetLane;
+
+      if (currentLaneIndex > score) {
+        score = currentLaneIndex;
+        if (score > best) best = score;
+        updateScoreLabel();
+        lanes.push(new Lane(lanes[lanes.length - 1].index + 1));
+        saveState();
+      }
+    }
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const now = Date.now();
+
+      if (!gameOver) {
+        if (isMoving) {
+          const animDuration = 150;
+          const elapsed = now - stepStartTimestamp;
+          const progress = Math.min(elapsed / animDuration, 1);
+
+          chicken.rotation.y = chicken.userData.targetRot;
+          chicken.position.x = chicken.userData.startX + (chicken.userData.endX - chicken.userData.startX) * progress;
+          chicken.position.z = chicken.userData.startZ + (chicken.userData.endZ - chicken.userData.startZ) * progress;
+          chicken.position.y = 4 * 15 * progress * (1 - progress);
+
+          if (progress === 1) {
+            isMoving = false;
+            chicken.position.y = 0;
+          }
+        }
+
+        lanes.forEach((lane) => lane.update(now));
+
+        const laneObj = lanes.find((l) => l.index === currentLaneIndex);
+        if (laneObj && laneObj.type === 'road') {
+          for (const obs of laneObj.obstacles) {
+            const carX = obs.mesh.position.x;
+            if (chicken.position.x > carX - 22 && chicken.position.x < carX + 22) {
+              gameOver = true;
+              chicken.scale.y = 0.1;
+              gameOverOverlay.style.display = 'flex';
+              instructionsEl.textContent = 'Game Over. Tap Restart or press Enter/Space';
+              saveState();
+              break;
+            }
+          }
+        }
+
+        if (lanes.length > 25) {
+          scene.remove(lanes[0].mesh);
+          lanes.shift();
+        }
+      }
+
+      const targetCamZ = chicken.position.z + 200;
+      const targetCamX = chicken.position.x + 200;
+      camera.position.z = camera.position.z * 0.9 + targetCamZ * 0.1;
+      camera.position.x = camera.position.x * 0.9 + targetCamX * 0.1;
+
+      dirLight.position.z = camera.position.z - 100;
+      dirLight.position.x = camera.position.x - 50;
+      dirLight.target.position.z = camera.position.z - 200;
+      dirLight.target.position.x = camera.position.x - 200;
+      dirLight.target.updateMatrixWorld();
+
+      renderer.render(scene, camera);
+    }
+
+    function tryRestartOnGameOver() {
+      if (!gameOver) return;
+      initGame();
+    }
+
+    window.addEventListener('keydown', (e) => {
+      if (gameOver && (e.key === 'Enter' || e.key === ' ')) {
+        initGame();
+        return;
+      }
+
+      if (e.key === 'ArrowUp' || e.key === 'w') moveChicken('up');
+      else if (e.key === 'ArrowDown' || e.key === 's') moveChicken('down');
+      else if (e.key === 'ArrowLeft' || e.key === 'a') moveChicken('left');
+      else if (e.key === 'ArrowRight' || e.key === 'd') moveChicken('right');
+    });
+
+    document.querySelectorAll('[data-move]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const move = btn.getAttribute('data-move');
+        if (gameOver) {
+          tryRestartOnGameOver();
+          return;
+        }
+        moveChicken(move);
+      });
+    });
+
+    document.getElementById('restart').addEventListener('click', initGame);
+    document.getElementById('retryBtn').addEventListener('click', initGame);
+
+    function onResize() {
+      const aspectRatio = window.innerWidth / window.innerHeight;
+      camera.left = -d * aspectRatio;
+      camera.right = d * aspectRatio;
+      camera.top = d;
+      camera.bottom = -d;
+      camera.updateProjectionMatrix();
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    }
+
+    window.addEventListener('resize', onResize);
+
+    (async () => {
+      await openDB();
+      await loadState();
+      updateScoreLabel();
+      initGame();
+      animate();
+    })();
+  </script>
+</body>
+</html>

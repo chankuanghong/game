@@ -1,0 +1,293 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Tic Tac Toe browser game" />
+  <title>Tic Tac Toe</title>
+  <style>
+    :root {
+      --line: #d7e1f5;
+      --text: #122038;
+      --x: #e25555;
+      --o: #3f7ee8;
+      --btn: #162744;
+      --btn-text: #f3f8ff;
+    }
+
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      color: var(--text);
+      background: linear-gradient(180deg, #e9f3ff 0%, #f8fbff 100%);
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      overflow-x: hidden;
+      touch-action: manipulation;
+    }
+
+    .app {
+      width: min(460px, 100%);
+      background: #ffffff;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 12px 30px rgba(18, 32, 56, 0.12);
+    }
+
+    h1 { margin: 0 0 10px; }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .status { font-weight: 700; }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 8px;
+      margin-bottom: 12px;
+    }
+
+    .cell {
+      aspect-ratio: 1 / 1;
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      background: #f7faff;
+      font-size: clamp(1.8rem, 10vw, 2.2rem);
+      font-weight: 800;
+      cursor: pointer;
+      color: var(--text);
+      touch-action: manipulation;
+    }
+
+    .cell.x { color: var(--x); }
+    .cell.o { color: var(--o); }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    button,
+    a {
+      border: 0;
+      border-radius: 8px;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      max-width: 100%;
+      touch-action: manipulation;
+    }
+
+    button {
+      background: var(--btn);
+      color: var(--btn-text);
+    }
+
+    a {
+      background: #e4ecfa;
+      color: #10233f;
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <h1>Tic Tac Toe</h1>
+    <div class="top">
+      <div class="status" id="status">Turn: X</div>
+      <div id="score">X 0 : 0 O</div>
+    </div>
+
+    <section class="board" id="board"></section>
+
+    <div class="actions">
+      <button id="resetRound" type="button">Reset Round</button>
+      <button id="resetScore" type="button">Reset Score</button>
+      <a href="index.html">Back to Hub</a>
+    </div>
+  </main>
+
+  <script>
+    'use strict';
+
+    const boardEl = document.getElementById('board');
+    const statusEl = document.getElementById('status');
+    const scoreEl = document.getElementById('score');
+
+    const DB_NAME = 'TicTacToeDB';
+    const DB_STORE = 'state';
+    let db = null;
+
+    let board = Array(9).fill('');
+    let turn = 'X';
+    let finished = false;
+    let score = { X: 0, O: 0 };
+
+    const wins = [
+      [0, 1, 2], [3, 4, 5], [6, 7, 8],
+      [0, 3, 6], [1, 4, 7], [2, 5, 8],
+      [0, 4, 8], [2, 4, 6]
+    ];
+
+    function openDB() {
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) {
+          resolve();
+          return;
+        }
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const dbRef = e.target.result;
+          if (!dbRef.objectStoreNames.contains(DB_STORE)) {
+            dbRef.createObjectStore(DB_STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve();
+        };
+        req.onerror = () => resolve();
+      });
+    }
+
+    function dbGet(id) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve(null);
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readonly');
+        const req = tx.objectStore(DB_STORE).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function dbPut(record) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve();
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+
+    async function saveState() {
+      await dbPut({
+        id: 'game',
+        board,
+        turn,
+        finished,
+        score,
+        status: statusEl.textContent
+      });
+    }
+
+    async function loadState() {
+      const data = await dbGet('game');
+      if (!data) return;
+      if (Array.isArray(data.board) && data.board.length === 9) board = data.board;
+      if (data.turn === 'X' || data.turn === 'O') turn = data.turn;
+      finished = Boolean(data.finished);
+      if (data.score && typeof data.score.X === 'number' && typeof data.score.O === 'number') {
+        score = data.score;
+      }
+      statusEl.textContent = typeof data.status === 'string' ? data.status : `Turn: ${turn}`;
+    }
+
+    function render() {
+      boardEl.innerHTML = '';
+      for (let i = 0; i < 9; i += 1) {
+        const btn = document.createElement('button');
+        btn.className = 'cell ' + (board[i] ? board[i].toLowerCase() : '');
+        btn.textContent = board[i];
+        btn.type = 'button';
+        btn.setAttribute('aria-label', 'Cell ' + (i + 1));
+        btn.addEventListener('click', () => play(i));
+        boardEl.appendChild(btn);
+      }
+      scoreEl.textContent = `X ${score.X} : ${score.O} O`;
+    }
+
+    function winner() {
+      for (const [a, b, c] of wins) {
+        if (board[a] && board[a] === board[b] && board[b] === board[c]) {
+          return board[a];
+        }
+      }
+      return '';
+    }
+
+    function play(i) {
+      if (finished || board[i]) return;
+      board[i] = turn;
+
+      const w = winner();
+      if (w) {
+        finished = true;
+        score[w] += 1;
+        statusEl.textContent = `Winner: ${w}`;
+      } else if (board.every(Boolean)) {
+        finished = true;
+        statusEl.textContent = 'Draw';
+      } else {
+        turn = turn === 'X' ? 'O' : 'X';
+        statusEl.textContent = `Turn: ${turn}`;
+      }
+
+      render();
+      saveState();
+    }
+
+    function resetRound() {
+      board = Array(9).fill('');
+      turn = 'X';
+      finished = false;
+      statusEl.textContent = 'Turn: X';
+      render();
+      saveState();
+    }
+
+    document.getElementById('resetRound').addEventListener('click', resetRound);
+
+    document.getElementById('resetScore').addEventListener('click', () => {
+      score = { X: 0, O: 0 };
+      resetRound();
+      saveState();
+    });
+
+    (async () => {
+      await openDB();
+      await loadState();
+      render();
+    })();
+  </script>
+</body>
+</html>

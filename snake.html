@@ -1,0 +1,433 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Snake browser game" />
+  <title>Snake</title>
+  <style>
+    :root {
+      --text: #eaf3ff;
+      --line: #2b4258;
+    }
+
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      background: radial-gradient(circle at 50% -20%, #224867 0%, #08131d 58%, #050a11 100%);
+      color: var(--text);
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      display: grid;
+      place-items: center;
+      padding: 16px;
+      overflow-x: hidden;
+      overscroll-behavior: none;
+      touch-action: manipulation;
+    }
+
+    .app {
+      position: relative;
+      width: min(560px, 100%);
+      background: rgba(12, 26, 40, 0.9);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 16px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+
+    .top {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+      gap: 8px;
+      flex-wrap: wrap;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.4rem;
+    }
+
+    #score {
+      font-weight: 700;
+      color: #ffdf8b;
+    }
+
+    canvas {
+      width: 100%;
+      max-width: 100%;
+      border: 1px solid #31516d;
+      border-radius: 10px;
+      background: #0b1b29;
+      display: block;
+      aspect-ratio: 1 / 1;
+      touch-action: none;
+    }
+
+    .actions {
+      display: flex;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    .pad {
+      display: grid;
+      grid-template-columns: repeat(3, 56px);
+      grid-template-rows: repeat(2, 56px);
+      gap: 8px;
+      margin-top: 14px;
+      justify-content: center;
+    }
+
+    button,
+    a,
+    .pad button {
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-weight: 700;
+      font-size: 14px;
+      text-decoration: none;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .actions button,
+    .pad button {
+      background: #183754;
+      color: #f0f6ff;
+    }
+
+    a {
+      background: #d7e9fb;
+      color: #0d2338;
+    }
+
+    .pad button {
+      width: 56px;
+      height: 56px;
+      padding: 0;
+      font-size: 18px;
+    }
+
+    .hint {
+      margin-top: 8px;
+      color: #c3d8ef;
+      font-size: 0.95rem;
+    }
+
+    .overlay {
+      position: absolute;
+      inset: 16px;
+      border-radius: 10px;
+      background: rgba(0, 0, 0, 0.64);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 5;
+    }
+
+    .overlay-card {
+      text-align: center;
+      background: rgba(10, 23, 37, 0.95);
+      border: 1px solid #3e5e7f;
+      border-radius: 12px;
+      padding: 16px;
+      width: min(300px, 92%);
+    }
+
+    .overlay-card h2 {
+      margin: 0 0 8px;
+    }
+
+    .overlay-actions {
+      display: flex;
+      justify-content: center;
+      gap: 8px;
+      margin-top: 12px;
+      flex-wrap: wrap;
+    }
+
+    @media (min-width: 901px) {
+      .pad { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <main class="app">
+    <div class="top">
+      <h1>Snake</h1>
+      <div id="score">Score: 0 | Best: 0</div>
+    </div>
+
+    <canvas id="game" width="520" height="520"></canvas>
+
+    <div class="actions">
+      <button id="restart" type="button">Restart</button>
+      <a href="index.html">Back to Hub</a>
+    </div>
+
+    <div class="pad">
+      <div></div>
+      <button type="button" data-dir="up" aria-label="Up">U</button>
+      <div></div>
+      <button type="button" data-dir="left" aria-label="Left">L</button>
+      <button type="button" data-dir="down" aria-label="Down">D</button>
+      <button type="button" data-dir="right" aria-label="Right">R</button>
+    </div>
+
+    <div class="hint">Use arrow keys, WASD, or mobile buttons.</div>
+
+    <div class="overlay" id="gameOverOverlay" role="dialog" aria-modal="true" aria-label="Game Over">
+      <div class="overlay-card">
+        <h2>Game Over</h2>
+        <div>Choose what to do next.</div>
+        <div class="overlay-actions">
+          <button id="retryBtn" type="button">Retry</button>
+          <a href="index.html">Main Page</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    'use strict';
+
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const scoreEl = document.getElementById('score');
+    const gameOverOverlay = document.getElementById('gameOverOverlay');
+
+    const DB_NAME = 'SnakeDB';
+    const DB_STORE = 'state';
+    let db = null;
+
+    const SIZE = 20;
+    const GRID = 26;
+    let snake;
+    let dir;
+    let nextDir;
+    let food;
+    let score;
+    let best = 0;
+    let dead;
+
+    function openDB() {
+      return new Promise((resolve) => {
+        if (!('indexedDB' in window)) {
+          resolve();
+          return;
+        }
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = (e) => {
+          const dbRef = e.target.result;
+          if (!dbRef.objectStoreNames.contains(DB_STORE)) {
+            dbRef.createObjectStore(DB_STORE, { keyPath: 'id' });
+          }
+        };
+        req.onsuccess = (e) => {
+          db = e.target.result;
+          resolve();
+        };
+        req.onerror = () => resolve();
+      });
+    }
+
+    function dbGet(id) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve(null);
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readonly');
+        const req = tx.objectStore(DB_STORE).get(id);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    function dbPut(record) {
+      return new Promise((resolve) => {
+        if (!db) {
+          resolve();
+          return;
+        }
+        const tx = db.transaction(DB_STORE, 'readwrite');
+        tx.objectStore(DB_STORE).put(record);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+
+    async function saveState() {
+      await dbPut({ id: 'stats', best, last: score });
+    }
+
+    async function loadState() {
+      const stats = await dbGet('stats');
+      if (!stats) return;
+      if (typeof stats.best === 'number') best = stats.best;
+      if (typeof stats.last === 'number') score = stats.last;
+    }
+
+    function updateScoreText() {
+      scoreEl.textContent = `Score: ${score} | Best: ${best}`;
+    }
+
+    function randCell() {
+      return { x: Math.floor(Math.random() * GRID), y: Math.floor(Math.random() * GRID) };
+    }
+
+    function spawnFood() {
+      let p = randCell();
+      while (snake.some((s) => s.x === p.x && s.y === p.y)) {
+        p = randCell();
+      }
+      food = p;
+    }
+
+    function setDirection(next) {
+      if (next.x === -dir.x && next.y === -dir.y) return;
+      nextDir = next;
+    }
+
+    function reset() {
+      snake = [
+        { x: 13, y: 13 },
+        { x: 12, y: 13 },
+        { x: 11, y: 13 }
+      ];
+      dir = { x: 1, y: 0 };
+      nextDir = { x: 1, y: 0 };
+      score = 0;
+      dead = false;
+      updateScoreText();
+      spawnFood();
+      gameOverOverlay.style.display = 'none';
+      saveState();
+    }
+
+    function update() {
+      if (dead) return;
+
+      dir = nextDir;
+      const head = { x: snake[0].x + dir.x, y: snake[0].y + dir.y };
+
+      if (head.x < 0 || head.y < 0 || head.x >= GRID || head.y >= GRID) {
+        dead = true;
+        gameOverOverlay.style.display = 'flex';
+        saveState();
+        return;
+      }
+
+      if (snake.some((s) => s.x === head.x && s.y === head.y)) {
+        dead = true;
+        gameOverOverlay.style.display = 'flex';
+        saveState();
+        return;
+      }
+
+      snake.unshift(head);
+
+      if (head.x === food.x && head.y === food.y) {
+        score += 1;
+        if (score > best) best = score;
+        updateScoreText();
+        spawnFood();
+        saveState();
+      } else {
+        snake.pop();
+      }
+    }
+
+    function drawCell(x, y, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(x * SIZE + 1, y * SIZE + 1, SIZE - 2, SIZE - 2);
+    }
+
+    function render() {
+      ctx.fillStyle = '#0a1826';
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      ctx.strokeStyle = '#16344a';
+      ctx.lineWidth = 1;
+      for (let i = 0; i <= GRID; i += 1) {
+        const p = i * SIZE;
+        ctx.beginPath();
+        ctx.moveTo(p, 0);
+        ctx.lineTo(p, canvas.height);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(0, p);
+        ctx.lineTo(canvas.width, p);
+        ctx.stroke();
+      }
+
+      drawCell(food.x, food.y, '#ff8966');
+
+      for (let i = 0; i < snake.length; i += 1) {
+        drawCell(snake[i].x, snake[i].y, i === 0 ? '#9df8a0' : '#7de07f');
+      }
+
+      if (dead) {
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.55)';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = '#ffffff';
+        ctx.textAlign = 'center';
+        ctx.font = 'bold 34px sans-serif';
+        ctx.fillText('Game Over', canvas.width / 2, canvas.height / 2 - 8);
+        ctx.font = '18px sans-serif';
+        ctx.fillText('Press Restart to play again', canvas.width / 2, canvas.height / 2 + 24);
+        ctx.textAlign = 'left';
+      }
+    }
+
+    document.addEventListener('keydown', (e) => {
+      const k = e.key.toLowerCase();
+      if (k === 'arrowup' || k === 'w') setDirection({ x: 0, y: -1 });
+      if (k === 'arrowdown' || k === 's') setDirection({ x: 0, y: 1 });
+      if (k === 'arrowleft' || k === 'a') setDirection({ x: -1, y: 0 });
+      if (k === 'arrowright' || k === 'd') setDirection({ x: 1, y: 0 });
+    });
+
+    document.querySelectorAll('[data-dir]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const d = btn.getAttribute('data-dir');
+        if (d === 'up') setDirection({ x: 0, y: -1 });
+        if (d === 'down') setDirection({ x: 0, y: 1 });
+        if (d === 'left') setDirection({ x: -1, y: 0 });
+        if (d === 'right') setDirection({ x: 1, y: 0 });
+      });
+    });
+
+    document.getElementById('restart').addEventListener('click', reset);
+    document.getElementById('retryBtn').addEventListener('click', reset);
+
+    (async () => {
+      await openDB();
+      score = 0;
+      await loadState();
+      updateScoreText();
+      reset();
+      render();
+      setInterval(() => {
+        update();
+        render();
+      }, 110);
+    })();
+  </script>
+</body>
+</html>

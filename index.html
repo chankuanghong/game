@@ -1,0 +1,173 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="description" content="Browser Game Hub: Tic Tac Toe, Snake, and Chicken Crossing" />
+  <title>Game</title>
+  <style>
+    :root {
+      --bg-1: #0a0f1a;
+      --bg-2: #111f36;
+      --card: rgba(11, 18, 31, 0.8);
+      --line: rgba(170, 200, 255, 0.3);
+      --text: #edf4ff;
+      --accent: #ffd166;
+      --accent-2: #7ee081;
+    }
+
+    * {
+      box-sizing: border-box;
+      min-width: 0;
+    }
+
+    html,
+    body {
+      margin: 0;
+      width: 100%;
+      min-height: 100%;
+    }
+
+    body {
+      min-height: 100dvh;
+      color: var(--text);
+      font-family: "Trebuchet MS", "Segoe UI", sans-serif;
+      background:
+        radial-gradient(60rem 30rem at 20% -10%, #24406b 0%, transparent 60%),
+        radial-gradient(50rem 30rem at 90% 110%, #1e3f2f 0%, transparent 60%),
+        linear-gradient(160deg, var(--bg-1), var(--bg-2));
+      display: grid;
+      place-items: center;
+      padding: 24px;
+      overflow-x: hidden;
+    }
+
+    .wrap {
+      width: min(980px, 100%);
+    }
+
+    h1 {
+      margin: 0 0 8px;
+      font-size: clamp(2rem, 5vw, 3rem);
+      letter-spacing: 0.04em;
+    }
+
+    p {
+      margin: 0 0 22px;
+      color: #d4e4ff;
+      opacity: 0.9;
+      overflow-wrap: anywhere;
+    }
+
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 16px;
+    }
+
+    .card {
+      background: linear-gradient(160deg, rgba(17, 28, 49, 0.9), var(--card));
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      padding: 18px;
+      min-height: 200px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+      transform: translateY(12px);
+      opacity: 0;
+      animation: rise 520ms ease forwards;
+      overflow: hidden;
+    }
+
+    .card:nth-child(2) { animation-delay: 120ms; }
+    .card:nth-child(3) { animation-delay: 240ms; }
+
+    h2 {
+      margin: 0 0 8px;
+      font-size: 1.35rem;
+      overflow-wrap: anywhere;
+    }
+
+    .meta {
+      margin: 0;
+      color: #c2d7f5;
+      min-height: 58px;
+    }
+
+    a {
+      text-decoration: none;
+      color: #081321;
+      font-weight: 700;
+      padding: 10px 12px;
+      border-radius: 9px;
+      background: linear-gradient(135deg, var(--accent), #ffef9e);
+      width: fit-content;
+      max-width: 100%;
+      overflow-wrap: anywhere;
+      transition: transform 120ms ease;
+    }
+
+    a:hover { transform: translateY(-2px); }
+
+    .snake a { background: linear-gradient(135deg, var(--accent-2), #b7ffba); }
+
+    .chicken a { background: linear-gradient(135deg, #9fd4ff, #e0f3ff); }
+
+    @media (max-width: 920px) {
+      .grid { grid-template-columns: 1fr; }
+      .meta { min-height: 0; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .card {
+        animation: none;
+        transform: none;
+        opacity: 1;
+      }
+      a { transition: none; }
+    }
+
+    @keyframes rise {
+      to {
+        transform: translateY(0);
+        opacity: 1;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="wrap">
+    <h1>Game</h1>
+    <p>Pick a game and play instantly in your browser.</p>
+
+    <section class="grid">
+      <article class="card tic">
+        <div>
+          <h2>Tic Tac Toe</h2>
+          <p class="meta">Classic 2-player board game. X and O alternate turns.</p>
+        </div>
+        <a href="tic_tac_toe.html">Play Tic Tac Toe</a>
+      </article>
+
+      <article class="card snake">
+        <div>
+          <h2>Snake</h2>
+          <p class="meta">Collect food, grow longer, and avoid walls or yourself.</p>
+        </div>
+        <a href="snake.html">Play Snake</a>
+      </article>
+
+      <article class="card chicken">
+        <div>
+          <h2>Chicken Crossing</h2>
+          <p class="meta">Voxel crossing game.</p>
+        </div>
+        <a href="guomalu.html">Play Chicken Crossing</a>
+      </article>
+    </section>
+  </main>
+</body>
+</html>
+
